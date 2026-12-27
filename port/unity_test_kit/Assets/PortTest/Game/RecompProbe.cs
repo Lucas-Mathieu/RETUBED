@@ -1456,12 +1456,115 @@ namespace PortTest
             Check("H5 no motion: Camera with the attached draws = the Off picture (vectors ~0, no blur)", dStill.max <= 2, $"max {dStill.max}/255, pixels {dStill.count}");
             Check("H6 Head-camera render identical with Motion Blur Camera (attached draws) and Off", dHead.max <= 1, $"max {dHead.max}/255");
 
+            yield return WalkCappedCheck(page, lens, head, heldR, looseR, target, mvCopy);
+
             Destroy(heldGo);
             Destroy(looseGo);
             target.Release(); Destroy(target);
             mvCopy.Release(); Destroy(mvCopy);
             SetValue(page.Smoothness, smooth0);
             yield return Frames(2);
+        }
+
+        // ------------------------------------------------------------------ walking with a frame cap (H7)
+
+        // User report 2026-12-26: "motion blur looks weird on hands and objects when you're walking". Stick locomotion
+        // moves the PLAY SPACE (the head's parent), and the default spectator frame cap (60) skips frames on a faster
+        // headset. Here the play space strafes StrafeStep m left and turns TurnStep degrees left around the head every
+        // frame (onBeforeRender), and the spectator renders only every 2nd frame (RecompSpectatorCamera.ProbeRenderEvery,
+        // like a 60 cap on a 120 Hz headset). The same poses are captured Off and Camera + Objects on the same rendered
+        // frame. Wanted: the held block (parented to the head) the same as in the Off picture with a ~0 vector, the world
+        // block and the background blurred. Before the fix the held block got one frame of the walk as its motion.
+        public const float StrafeStep = 0.02f;
+        Transform walkSpace;
+        Vector3 walkBase, walkPivot, walkSide;
+        Quaternion walkBaseRot;
+        int walkFrom = -1;
+
+        void DriveWalk()
+        {
+            if (walkSpace == null || walkFrom < 0) return;
+            int step = Mathf.Max(0, Time.frameCount - walkFrom);
+            var q = Quaternion.Euler(0f, -TurnStep * step, 0f);
+            walkSpace.SetPositionAndRotation(walkPivot + q * (walkBase - walkPivot) + walkSide * (StrafeStep * step), q * walkBaseRot);
+        }
+
+        IEnumerator WalkCappedCheck(RecompPage.Page page, RecompSpectatorLens lens, Transform head, Renderer held, Renderer loose, RenderTexture target, RenderTexture mvCopy)
+        {
+            var space = head.parent;
+            if (space == null) { Skip("H7 walking with a frame cap", "the head has no play space parent"); yield break; }
+            walkSpace = space;
+            walkBase = space.position;
+            walkBaseRot = space.rotation;
+            walkPivot = head.position;
+            walkSide = -Vector3.ProjectOnPlane(head.right, Vector3.up).normalized;
+            UnityEngine.Events.UnityAction drive = DriveWalk;
+            Application.onBeforeRender += drive;
+            var shots = new Texture2D[2];
+            var vecs = new float[2][];
+            var rendered = new bool[2];
+            RectInt heldRect = default, heldInner = default, looseRect = default;
+            Vector3 heldVp = default, looseVp = default;
+            int skipped0 = RecompSpectatorFx.ObjectSamplesSkipped;
+            string mode = "";
+            try
+            {
+                RecompSpectatorCamera.ProbeRenderEvery = 2;
+                for (int k = 0; k < 2; k++)
+                {
+                    SetValue(page.MotionBlur, k == 0 ? 0f : 2f);
+                    lens.CaptureTarget = target;
+                    RecompObjectMotionPass.DebugCopyTarget = mvCopy;
+                    yield return Frames(6);
+                    // the capture frame (walkFrom + DriveFrames) must be one the spectator renders (an even frame)
+                    walkFrom = Time.frameCount + 1;
+                    if ((walkFrom + DriveFrames) % 2 != 0) walkFrom++;
+                    while (Time.frameCount < walkFrom + DriveFrames) yield return null;
+                    yield return new WaitForEndOfFrame();
+                    var sc = RecompSpectatorCamera.Instance.Camera;
+                    rendered[k] = sc.enabled;
+                    shots[k] = ReadRt(target);
+                    vecs[k] = RecompSpectatorFx.ObjectMotionActive ? ReadVectors(mvCopy) : null;
+                    if (k == 0)
+                    {
+                        heldRect = ScreenRect(sc, held, target.width, target.height, -0.04f);
+                        heldInner = ScreenRect(sc, held, target.width, target.height, 0.2f);
+                        looseRect = ScreenRect(sc, loose, target.width, target.height, -0.04f);
+                        heldVp = sc.WorldToViewportPoint(held.bounds.center);
+                        looseVp = sc.WorldToViewportPoint(loose.bounds.center);
+                    }
+                    else mode = RecompSpectatorFx.MotionBlurModeNow;
+                    walkFrom = -1;
+                    space.SetPositionAndRotation(walkBase, walkBaseRot);
+                    RecompObjectMotionPass.DebugCopyTarget = null;
+                    lens.CaptureTarget = null;
+                    yield return Frames(3);
+                }
+            }
+            finally
+            {
+                RecompSpectatorCamera.ProbeRenderEvery = 0;
+                Application.onBeforeRender -= drive;
+                walkFrom = -1;
+                space.SetPositionAndRotation(walkBase, walkBaseRot);
+                RecompObjectMotionPass.DebugCopyTarget = null;
+                lens.CaptureTarget = null;
+            }
+            SetValue(page.MotionBlur, 0f);
+            yield return Frames(3);
+            if (shots[0] == null || shots[1] == null) { Check("H7 walking with a frame cap", false, "capture failed"); yield break; }
+            var bg = BusiestCell(shots[0], heldRect, looseRect);
+            var bgVp = new Vector3((bg.x + bg.width * 0.5f) / target.width, (bg.y + bg.height * 0.5f) / target.height, 1f);
+            Vector2 V(Vector3 vp) => vecs[1] != null ? VectorAt(vecs[1], mvCopy.width, mvCopy.height, vp.x, vp.y) : new Vector2(float.NaN, float.NaN);
+            var vh = V(heldVp); var vl = V(looseVp); var vb = V(bgVp);
+            float dHeld = MeanDiff(shots[0], shots[1], heldInner), dLoose = MeanDiff(shots[0], shots[1], looseRect), dBg = MeanDiff(shots[0], shots[1], bg);
+            int skipped = RecompSpectatorFx.ObjectSamplesSkipped - skipped0;
+            Check("H7 walking and turning by locomotion, spectator rendered every 2nd frame: the held block as in the Off picture with ~0 vector; world block and background blurred",
+                rendered[0] && rendered[1] && skipped > 0 && dHeld <= 2.5f && vh.magnitude < 0.5f && dLoose >= 1.5f && vl.magnitude > 3f && dBg >= 1.5f && vb.magnitude > 3f,
+                $"held: interior diff {dHeld:0.0}/255, vector {vh.magnitude:0.0} px/frame; world block: diff {dLoose:0.0}/255, vector {vl.magnitude:0.0}; background {bg}: diff {dBg:0.0}/255, vector {vb.magnitude:0.0}; " +
+                $"capture frames rendered {rendered[0]}/{rendered[1]}, samples skipped {skipped}, mode '{mode}'");
+            SavePng(shots[0], "porttest_recomp_walk_capped_off.png");
+            SavePng(shots[1], "porttest_recomp_walk_capped_objects.png");
         }
 
         // ------------------------------------------------------------------ Modern1911 aiming in motion (D11-D13)

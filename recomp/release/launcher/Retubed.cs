@@ -17,6 +17,8 @@
 //   after an update   the game is built again (at once when the person has just said yes to the update)
 //   Saves             the save slots of this PC and of the Quest: copy one across, swap two (SavesView.cs)
 //   Options           the update setting, look for an update now, set up again; a link to the Mods page
+//                     and Add to Steam (gui.py steam add: RETUBED.exe --play as a non-Steam game, also offered once
+//                     on the page after a build)
 //   Mods              every mod, BepInEx plugins and Quest mods, in one list (ModsView.cs; gui.py mods ...): install,
 //                     turn on and off, uninstall, and the master switch (off by default: gui.py mods on|off; on
 //                     downloads BepInEx once into <data>\mods). Files dropped there are installed. Before Play, Quest
@@ -44,6 +46,9 @@
 //   RETUBED.exe --play [flags]  start the game at once, no window (a shortcut, or from inside the headset); so does
 //                               any other option: [--desktop] [--hub | --range] [--no-sound] [--check] [--debug]
 //                               [-- <player flags>]   (--debug: as Play (Debug))
+//                               The window opens instead on the rebuild page when the game was built by another
+//                               release, and on the update page (Update to X, or Play) when a newer release is known
+//                               and Play was not pressed for it yet (gui.py playcheck; --play-anyway skips this)
 //   RETUBED.exe --headset [..]  the headset tool (recomp/headset.py) in a console window
 //   RETUBED.exe --console       the set-up as questions in a console window (first_run.py), as in earlier releases
 //   tests: --data DIR (another data folder), --auto "a;b;..." (press these by itself: quest, pick=PATH, build,
@@ -240,6 +245,15 @@ internal static class LauncherText
     public const string NoDlcTitle = "Pre-order DLC not found";              // message headline
     public const string NoDlcText = "If you own it, install it on your Quest or in Venture, connect the Quest, and look again. Or browse for footlong.preorder_meta.hdog.";  // its text, after what was looked at
 
+    // ---- Steam (gui.py steam): RETUBED as a non-Steam game, started with --play
+    public const string SteamAdd = "Add to Steam";                           // button on the page after a build, and link in Options
+    public const string SteamSkip = "Not now";                               // button beside it
+    public const string SteamAdded = "Added to Steam";                       // message headline (no text); Options: in place of the link
+    public const string SteamNotFound = "Steam not found";                   // Options: in place of the link
+    public const string SteamRunning = "Steam has to restart for this";      // the page's text, or a message headline, while Steam runs
+    public const string SteamRestart = "Restart Steam and add";              // its button
+    public const string SteamAdding = "Adding to Steam";                     // progress page headline
+
     // ---- another build of the game (the checksum bypass)
     public const string Anyway = "I DON'T CARE, DO IT ANYWAY!";              // link under a wrong-build message
     public const string AnywayText = "Doing this will bypass the checksum verification and attempt patching an unsupported build. I will not provide support for patching unsupported builds. You will be on your own. Are you sure?";  // its window
@@ -396,6 +410,8 @@ internal sealed class Launcher : Form
     readonly BrowseView browseView;   // the mod list (Mod browser on the Mods page), in place of the Mods page (ModsView.cs)
     LinkLabel lnkModsPage;            // the main page: "Mods", beside Saves and Options
     LinkLabel lnkModsOpt;             // Options: "Manage mods...", to the Mods page
+    LinkLabel lnkSteam;               // Options: "Add to Steam", or what is so instead (added, not found)
+    bool justBuilt;                   // a build has just finished: the page after it offers Add to Steam (once)
     Action modsAfter;                 // what to do once the Mods page has its list (install the files dropped on the main page)
     bool anyBuild;                    // the player typed the sentence: the build check is bypassed from now on
     Action afterAnyway;               // what to try again once it is
@@ -416,6 +432,8 @@ internal sealed class Launcher : Form
     int shotCount;
     public int ExitCode;
     public bool Restart;              // an update was put in place: the new RETUBED.exe is to be started
+    public bool PlayAfter;            // RETUBED.exe --play: Play pressed on the update or rebuild page, the game starts with its options
+    readonly bool playMode;           // RETUBED.exe --play opened the window (gui.py playcheck): its pages play the way --play does
     public string StepsLeft { get { return string.Join(";", auto.ToArray()); } }       // tests: for the new RETUBED.exe
     // Play (Debug): Play with Shift held (see ShiftLabel, PlayChosen)
     public static bool TestShift;     // tests: Shift counts as held (--test-shift, the steps shift / unshift)
@@ -427,6 +445,7 @@ internal sealed class Launcher : Form
                     string savesDest, string savesAdb)
     {
         this.here = here; this.app = app; this.data = data; this.mode = mode; this.zip = zip; this.shots = shots;
+        playMode = mode == "play";
         python = Path.Combine(app, "python", "python.exe");
         script = Path.Combine(app, "converter", "recomp", "release", "gui.py");
         if (!string.IsNullOrEmpty(autoSteps))
@@ -540,6 +559,8 @@ internal sealed class Launcher : Form
         lnkAnyway.LinkColor = Dim;
         lnkAnyway.Font = new Font("Segoe UI", 8f);
         MakeMods();
+        lnkSteam = Link(LauncherText.SteamAdd, Left_ + 300, 218, () => { if (task == null) SteamAdd(false, Options); });
+        lnkSteam.LinkColor = Soft;
         log = new TextBox
         {
             Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.FixedSingle,
@@ -663,6 +684,7 @@ internal sealed class Launcher : Form
         foreach (LinkLabel l in optLinks) l.Visible = false;
         lnkBrowse.Visible = lnkAnyway.Visible = false;
         lnkModsOpt.Visible = false;
+        if (lnkSteam != null) lnkSteam.Visible = false;
         tick.Stop();
         acts.Clear();
         acts.AddRange(actions);
@@ -842,6 +864,7 @@ internal sealed class Launcher : Form
         if (m == "update") { StartUpdate(zip); return; }
         if (m == "addon") { PickAddon(zip); return; }          // the pre-order pack's file was dropped on the program
         if (m == "dropfile") { WhatDropped(new[] { zip }); return; }   // a zip, or a mod, dropped on the program
+        if (m == "play") { PlayRoute(); return; }
         bool built = Get(st, "built", false), stale = Get(st, "stale", false);
         // a newer RETUBED: only the Play page says so itself. Before the first setup and before a rebuild it gets a page
         // of its own first (the setup and the rebuild would be done twice otherwise).
@@ -854,6 +877,7 @@ internal sealed class Launcher : Form
             return;
         }
         if (m == "setup") { Welcome(true); return; }
+        if (justBuilt) { justBuilt = false; if (SteamOffer()) return; }
         // "Update mods automatically": once when the window opens, before Play can be pressed
         if (!modsAutoDone && !playing && Get(Sub(Sub(st, "mods"), "updates"), "ready", 0) > 0) { modsAutoDone = true; ModsAutoUpdate(); return; }
         modsAutoDone = true;
@@ -941,7 +965,7 @@ internal sealed class Launcher : Form
     {
         IDictionary rel = Sub(st, "release");
         string v = Get(rel, "version", "?");
-        var asIs = new Act("play-as-is", LauncherText.PlayAsIs, PlayChosen);
+        var asIs = new Act("play-as-is", LauncherText.PlayAsIs, playMode ? (Action)PlayNow : PlayChosen);
         if (Sub(st, "files") != null)
             Page("stale", LauncherText.UpdatedTitle, string.Format(LauncherText.UpdatedRebuild, v),
                  new Act("build", LauncherText.BuildNow, () => { Remember(); StartBuild(); }, true), asIs);
@@ -977,6 +1001,30 @@ internal sealed class Launcher : Form
              new Act("update", string.Format(LauncherText.UpdateTo, v), () => StartUpdate(null), true), new Act("later", LauncherText.Later, Route));
         Entered();
         return true;
+    }
+
+    // RETUBED.exe --play opened the window: the rebuild page, or the update page with Play (asked once a version: Play
+    // is remembered for it, gui.py set --play-past), else the game at once
+    void PlayRoute()
+    {
+        IDictionary offer = Sub(Sub(st, "updates"), "offer");
+        if (Get(st, "built", false) && Get(st, "stale", false)) { Stale(); return; }
+        if (offer == null) { PlayNow(); return; }
+        offerShown = true;
+        string v = Get(offer, "version", "?");
+        var sb = new StringBuilder();
+        OfferNotes(sb, offer);
+        Page("offer", string.Format(LauncherText.AvailableTitle, v), sb.ToString(),
+             new Act("update", string.Format(LauncherText.UpdateTo, v), () => StartUpdate(null), true),
+             new Act("play", LauncherText.Play, () => Run("set --play-past " + Retubed.Quote(v), false, null, (code, res) => PlayNow())));
+        Entered();
+    }
+
+    // the game with --play's own options, by RETUBED.exe once this window is closed
+    void PlayNow()
+    {
+        PlayAfter = true;
+        Close();
     }
 
     void Ready()
@@ -1264,6 +1312,7 @@ internal sealed class Launcher : Form
             if (Get(res, "ok", false))
             {
                 if (!ContainsFocus) FlashWindow(Handle, true);
+                justBuilt = true;
                 Reload();
                 return;
             }
@@ -1339,7 +1388,52 @@ internal sealed class Launcher : Form
         chkModsAuto.Enabled = true;                          // by itself: it does not need Check for updates automatically
         tip.SetToolTip(chkModsAuto, ModsText.AutoUpdateTip);
         chkModsAuto.Visible = true;
+        // under them: Add to Steam, or that it is added, or that there is no Steam
+        IDictionary steam = Sub(st, "steam");
+        bool found = Get(steam, "found", false), added = Get(steam, "added", false);
+        lnkSteam.Text = !found ? LauncherText.SteamNotFound : added ? LauncherText.SteamAdded : LauncherText.SteamAdd;
+        lnkSteam.Enabled = found && !added;
+        lnkSteam.Left = lnkModsOpt.Left;
+        lnkSteam.Visible = true;
         Entered();
+    }
+
+    // ------------------------------------------------------------------------------------------------ Steam
+    // The page after a build: Add to Steam or Not now, once (gui.py keeps the answer). Not when there is no Steam,
+    // RETUBED is in it already, or a test presses the buttons.
+    bool SteamOffer()
+    {
+        IDictionary steam = Sub(st, "steam");
+        if (automated || !Get(steam, "found", false) || Get(steam, "added", false) || Get(steam, "asked", false)) return false;
+        bool running = Get(steam, "running", false);
+        Page("steam", LauncherText.ReadyTitle, running ? LauncherText.SteamRunning : "",
+             new Act("steam", running ? LauncherText.SteamRestart : LauncherText.SteamAdd, () => SteamAdd(running, Ready), true),
+             new Act("skip", LauncherText.SteamSkip, () => Run("steam skip", false, null, (code, res) => { SteamSeen(res); Ready(); })));
+        Entered();
+        return true;
+    }
+
+    // RETUBED into Steam; while Steam runs, first the question whether to restart it. `back`: the page after.
+    // Not in the job object: the Steam it starts again must outlive the window.
+    void SteamAdd(bool restart, Action back)
+    {
+        if (task != null) return;
+        Work("steam", LauncherText.SteamAdding, "");
+        Run("steam add" + (restart ? " --restart" : ""), false, OnEvent, (code, res) =>
+        {
+            SteamSeen(res);
+            if (Get(res, "ok", false)) Message(LauncherText.SteamAdded, "", new Act("ok", LauncherText.Ok, back, true));
+            else if (Get(res, "running", false))
+                Message(LauncherText.SteamRunning, "", new Act("restart", LauncherText.SteamRestart, () => SteamAdd(true, back), true),
+                        new Act("back", LauncherText.Back, back));
+            else if (stopping) back();
+            else Message(LauncherText.DidNotWork, Join(Lines(res), LauncherText.Failed), new Act("ok", LauncherText.Ok, back, true));
+        });
+    }
+
+    void SteamSeen(IDictionary res)
+    {
+        if (res != null && st != null && res.Contains("steam") && res["steam"] != null) st["steam"] = res["steam"];
     }
 
     void SetModsAuto(bool on)
@@ -2733,6 +2827,49 @@ internal static class Retubed
         }
     }
 
+    static string JoinQuoted(string[] args)
+    {
+        var sb = new StringBuilder();
+        foreach (string a in args) sb.Append(sb.Length > 0 ? " " : "").Append(Quote(a));
+        return sb.ToString();
+    }
+
+    // RETUBED.exe --play: what gui.py playcheck says ("stale", "offer"), or null to start the game (also when the
+    // check cannot run, says nothing, or takes over 20 seconds)
+    private static string PlayCheck(string app, string here, string data)
+    {
+        try
+        {
+            string py = Path.Combine(app, "python", "python.exe"), script = Path.Combine(app, "converter", "recomp", "release", "gui.py");
+            if (!File.Exists(py) || !File.Exists(script)) return null;
+            var psi = new ProcessStartInfo(py, "-E -s " + Quote(script) + " playcheck --data " + Quote(data))
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = here,
+                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            using (var p = Process.Start(psi))
+            {
+                try { p.StandardInput.Close(); } catch (Exception) { }
+                p.ErrorDataReceived += (s, e) => { };
+                p.BeginErrorReadLine();
+                var read = p.StandardOutput.ReadToEndAsync();
+                if (!read.Wait(20000)) { try { p.Kill(); } catch (Exception) { } return null; }
+                var json = new JavaScriptSerializer();
+                foreach (string ln in read.Result.Split('\n'))
+                {
+                    IDictionary d = null;
+                    try { d = json.DeserializeObject(ln.Trim()) as IDictionary; } catch (Exception) { }
+                    if (d == null || !"result".Equals(d["e"] as string)) continue;
+                    string open = d.Contains("open") ? d["open"] as string : null;
+                    return open == "stale" || open == "offer" ? open : null;
+                }
+            }
+        }
+        catch (Exception) { }
+        return null;
+    }
+
     private static int Relaunch(string here, string options)
     {
         try { Process.Start(new ProcessStartInfo(Path.Combine(here, "RETUBED.exe"), options) { UseShellExecute = true, WorkingDirectory = here }); }
@@ -2865,12 +3002,16 @@ internal static class Retubed
 
         TryDelete(Path.Combine(here, "RETUBED.exe.old"));        // the program an update replaced
         TryDelete(Path.Combine(here, "RETUBED Saves.exe"));      // earlier releases: the save manager is a page of the window now
+        // options for the game (--play and the rest): the game at once, unless the --play check below opens the window
+        bool forGame = args.Length > 0 && args[0] != "--headset" && args[0] != "--console" && args[0] != "--setup" && args[0] != "--update"
+                       && !(args.Length == 1 && (Launcher.IsAddonFile(args[0]) || Launcher.IsDroppable(args[0])));
         if (File.Exists(Path.Combine(data, "update", "ready.json")))
         {
-            // an update that was fetched but not put in place (the window was closed just then)
+            // an update that was fetched but not put in place (the window was closed just then). A start for the game
+            // stays one: the new RETUBED.exe gets the same options (and then shows its rebuild page)
             string why = ApplyUpdate(here, app, data);
             if (why != null) { MessageBoxW(IntPtr.Zero, why, LauncherText.Title, 0x30); return 13; }
-            return Relaunch(here, passOn);
+            return Relaunch(here, (passOn + " " + (forGame ? JoinQuoted(args) : "")).Trim());
         }
         TryDelete(app + ".old");
         if (args.Length > 0 && args[0] == "--headset") return ConsoleWindow(app, here, data, args, "headset");
@@ -2881,16 +3022,21 @@ internal static class Retubed
         else if (args.Length > 0 && args[0] == "--update") { mode = "update"; zip = args.Length > 1 ? args[1] : null; }
         else if (args.Length == 1 && Launcher.IsAddonFile(args[0])) { mode = "addon"; zip = args[0]; }
         else if (args.Length == 1 && Launcher.IsDroppable(args[0])) { mode = "dropfile"; zip = args[0]; }   // a zip or a mod: looked at first
-        else if (args.Length > 0)
+        else if (forGame)
         {
-            // options for the game: start it at once
+            // options for the game: start it at once. Not when the game was built by another release (the rebuild
+            // page, with Play as is) or a newer release is offered that Play was not pressed for yet (the update page,
+            // with Play): gui.py playcheck, which reads only what is on disk. --play-anyway and the tests skip it, and
+            // a check that fails or takes too long starts the game.
+            bool anyway = Array.IndexOf(args, "--play-anyway") >= 0;
             args = Array.FindAll(args, a => a != "--play" && a != "--play-anyway");
             if (!Built(data))
             {
                 MessageBoxW(IntPtr.Zero, LauncherText.NotSetUp, LauncherText.Title, 0x40);
                 return 20;
             }
-            return Pass(app, here, data, args, false, true);
+            if (anyway || autoSteps != null || PlayCheck(app, here, data) == null) return Pass(app, here, data, args, false, true);
+            mode = "play";
         }
 
         bool created;
@@ -2917,6 +3063,7 @@ internal static class Retubed
             Launcher f;
             using (f = new Launcher(here, app, data, mode, zip, autoSteps, shots, savesDest, savesAdb)) Application.Run(f);
             one.ReleaseMutex();
+            if (f.PlayAfter) return Pass(app, here, data, args, false, true);     // --play: Play on its page, with its options
             return f.Restart ? Relaunch(here, keep + (f.StepsLeft.Length > 0 ? "--auto " + Quote(f.StepsLeft) : "")) : f.ExitCode;
         }
     }

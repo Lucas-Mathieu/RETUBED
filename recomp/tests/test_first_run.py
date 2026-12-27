@@ -90,7 +90,7 @@ class FirstRunTest(unittest.TestCase):
         self.answers, self.prompts, self.started = [], [], []
         self.runtime = None
         self.stop_server = mock.Mock(return_value=False)
-        patches = [mock.patch.object(H, 'SUPPORTED', sup), mock.patch.object(H, 'game_running', lambda: None),
+        patches = [mock.patch.object(H, 'SUPPORTED', sup), mock.patch.object(H, 'game_running', lambda *_: None),
                    mock.patch.object(H, 'IS_TTY', True), mock.patch.object(H, 'INPUT', self._input),
                    mock.patch.object(H, 'GUIDED', False),
                    mock.patch.object(H, 'adb_candidates', lambda explicit=None: [explicit or self.adb]),

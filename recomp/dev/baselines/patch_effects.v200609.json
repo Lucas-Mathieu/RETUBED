@@ -9244,6 +9244,17 @@
    "said": [
     "863: Heap<T>.SortUp rebuilt (its placeholders replaced by the loop)"
    ]
+  },
+  "864_Audio_stopped_sound_leaves_lookup.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Audio.cs": 1
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "864: Audio: a stopped sound leaves the lookup (1 line added)"
+   ]
   }
  }
 }

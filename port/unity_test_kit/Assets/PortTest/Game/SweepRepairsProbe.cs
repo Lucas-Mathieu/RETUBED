@@ -634,6 +634,60 @@ namespace PortTest
             NotChecked(Log, "768", "only the exception type differs (InvalidCastException for NullReferenceException) and it needs a lesson step whose condition is not an ICondition, which no shipped lesson has");
         }
 
+        // ---------------------------------------------------------------- 864
+
+        // A short one-shot of the game's own: AIManager's small blunt hit, or the first one-shot of 0.2 to 3 s in a bank.
+        static FMODUnity.EventReference ShortSound(out string from)
+        {
+            from = "none";
+            var ai = Singleton<AIManager>.I;
+            if (ai != null && ai.defaultMeleeBluntSounds != null)
+            {
+                var e = ai.defaultMeleeBluntSounds.Get(MeleeWeapon.BluntSoundClass.Small);
+                if (!e.IsNull) { from = "AIManager's small blunt hit"; return e; }
+            }
+            FMODUnity.RuntimeManager.StudioSystem.getBankList(out FMOD.Studio.Bank[] banks);
+            foreach (var b in banks ?? new FMOD.Studio.Bank[0])
+            {
+                b.getEventList(out FMOD.Studio.EventDescription[] evs);
+                foreach (var ev in evs ?? new FMOD.Studio.EventDescription[0])
+                {
+                    ev.isOneshot(out bool oneshot); ev.getLength(out int len);
+                    if (!oneshot || len < 200 || len > 3000) continue;
+                    ev.getID(out FMOD.GUID id);
+                    from = $"a {len} ms one-shot of a bank";
+                    return new FMODUnity.EventReference { Guid = id };
+                }
+            }
+            return default;
+        }
+
+        IEnumerator SoundLookup864()
+        {
+            var audio = Singleton<Audio>.I;
+            var lookup = audio != null ? typeof(Audio).GetField("_soundsLookup", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(audio) as IDictionary : null;
+            var evt = ShortSound(out string from);
+            if (!Check("864 set-up: Audio's lookup of started sounds and a short sound of the game's", lookup != null && !evt.IsNull,
+                       $"Audio {audio != null}, lookup {lookup != null}, sound: {from}")) yield break;
+            var cam = Camera.main != null ? Camera.main.transform.position : new Vector3(0f, 1.6f, 0f);
+            var mine = new List<IPlayingSound>();
+            for (int i = 0; i < 20; i++)
+            {
+                var s = audio.PlaySound(evt, new SoundParams { WorldPos = cam + new Vector3(i * 0.2f - 2f, 0f, 3f), OcclusionGroup = AudioOcclusionGroup.Near, SkipDistanceDelay = true });
+                if (s != null) mine.Add(s);
+            }
+            int Kept() { int n = 0; foreach (var v in lookup.Values) if (mine.Any(s => ReferenceEquals(s, v))) n++; return n; }
+            int started = 0;
+            for (int f = 0; f < 4 && started < mine.Count; f++) { yield return null; started = System.Math.Max(started, Kept()); }
+            float t0 = Time.realtimeSinceStartup;
+            while (mine.Any(s => s.State != SoundState.Finished) && Time.realtimeSinceStartup - t0 < 15f) yield return null;
+            yield return Wait(0.3f);
+            int finished = mine.Count(s => s.State == SoundState.Finished), kept = Kept();
+            if (!Check("864 set-up: 20 sounds start, are in the lookup while they play, and all finish", mine.Count == 20 && started == 20 && finished == 20,
+                       $"{from}: {mine.Count} started, {started} in the lookup while playing, {finished} finished")) yield break;
+            Check("864 a sound that stopped has left Audio's lookup", kept == 0, $"{kept} of 20 finished sounds still in the lookup ({lookup.Count} entries in all)");
+        }
+
         // ---------------------------------------------------------------- the run
 
         protected override IEnumerator Run()
@@ -648,6 +702,7 @@ namespace PortTest
             }
             ListenShots();
             yield return Guarded("quick", Quick());
+            yield return Guarded("864", SoundLookup864());
             yield return Guarded("600", EventFilter600());
             yield return Guarded("603", InVentOPage603());
             yield return Guarded("609", DropdownCaptions609());

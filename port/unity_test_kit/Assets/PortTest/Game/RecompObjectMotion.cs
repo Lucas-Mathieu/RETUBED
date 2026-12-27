@@ -22,6 +22,9 @@ namespace PortTest
     // smoothing lag and shake included; the same encoding as URP), discarding fragments behind the scene depth
     // (_CameraDepthTexture). SPECTATOR camera only (enqueued into its renderer from beginCameraRendering; the Head cameras
     // never get it nor a motion-vector request), recorded right before post-processing (after URP's motion-vector pass).
+    // "Previous" means the spectator's previous RENDERED frame on both sides: URP keeps the view-projection of the last
+    // frame the camera rendered, and RecompSpectatorFx samples the matrices only on frames the spectator renders (with a
+    // frame cap that skips frames, sampling every frame left player-attached things one frame of walking motion short).
     //
     // Two sets (round 16):
     //   PLAYER-ATTACHED (Motion Blur "Camera" AND "Camera + Objects"): every renderer that moves with the player
@@ -226,7 +229,9 @@ namespace PortTest
         public const int SweepMaxCopies = 16, SweepBudget = 512;
         public int SweepCopies { get; private set; }
         Matrix4x4 prevVP;
-        int prevVPFrame = -10;
+        // counted in samples, not frames: RecompSpectatorFx samples only on frames the spectator renders, so the previous
+        // sample is the previous rendered frame (a frame cap skips frames in between)
+        int samples, prevVPSample = -10;
 
         // copies for one mover: its screen motion (bounds center, this frame's view-projection vs the previous frame's,
         // world motion from delta), its smallest screen extent
@@ -388,6 +393,7 @@ namespace PortTest
         public void Sample(int layerMask, bool worldMovers)
         {
             float now = Time.realtimeSinceStartup;
+            samples++;
             Movers.Clear();
             AttachedDrawn = AttachedSkinnedDrawn = AttachedCanvasDrawn = 0;
             WorldMovers = 0;
@@ -439,7 +445,7 @@ namespace PortTest
             var scam = SweepCamera;
             bool sweepOn = SweepScale > 0f && scam != null;
             Matrix4x4 vp = sweepOn ? scam.projectionMatrix * scam.worldToCameraMatrix : Matrix4x4.identity;
-            bool havePrev = sweepOn && prevVPFrame == Time.frameCount - 1;
+            bool havePrev = sweepOn && prevVPSample == samples - 1;
             float ph = sweepOn ? scam.pixelHeight : 0f, pw = sweepOn ? scam.pixelWidth : 0f, p11 = sweepOn ? scam.projectionMatrix.m11 : 0f;
             int budget = SweepBudget;
             if (now - refreshedAt > 1f)
@@ -474,7 +480,7 @@ namespace PortTest
                 Movers.Add(new Mover { mesh = mf.sharedMesh, source = r, current = cur, delta = dl, sweep = k });
                 WorldMovers++;
             }
-            if (sweepOn) { prevVP = vp; prevVPFrame = Time.frameCount; }
+            if (sweepOn) { prevVP = vp; prevVPSample = samples; }
         }
     }
 }

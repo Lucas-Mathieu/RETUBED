@@ -592,6 +592,29 @@ def vr_lost(data, since, code):
     return line, details
 
 
+UPDATE_ENV = 'RETUBED_UPDATE_AVAILABLE'   # the game's wrist tab says "Update X available" (RecompWristSections)
+
+
+def update_env(data, env=None):
+    """the newer RETUBED an earlier look found (update.py pending: only when the player switched the looks on), for the
+    game: UPDATE_ENV=<version>, else not set. Reads only what is on disk; never under RecompLauncher; never raises"""
+    env = os.environ if env is None else env
+    env.pop(UPDATE_ENV, None)
+    if env.get('RECOMPLAUNCHER') == '1':
+        return None
+    try:
+        sys.path.insert(0, HERE)
+        import update
+        offer = update.pending(data, update.APP)
+        v = str((offer or {}).get('version') or '').strip()
+    except Exception:  # noqa: BLE001  (never the reason the game does not start)
+        v = ''
+    if v:
+        env[UPDATE_ENV] = v
+        log(f'a newer RETUBED is known: {v} ({UPDATE_ENV} for the game)', also_stderr=False)
+    return v or None
+
+
 def setup_running(data):
     """a build or an update of this data folder is running (rl_build.setup_busy: <data>\\setup.lock is held). The game
     is not started then: its files are being replaced. Never the reason the game does not start otherwise."""
@@ -680,6 +703,7 @@ def main(argv=None):
     os.environ.setdefault('RETUBED_LOGS', os.path.join(data, 'logs', 'game'))
     # every start: the engine log takes this play log's stamp (player_<stamp>.log), however long the hand-over took
     os.environ[STAMP_ENV] = stamp
+    update_env(data)
     tries, ended = 1, last_game_end(data, stamp)
     log(f'try 1 of up to {START_TRIES}: the last game ended {ago(ended)} (its engine log\'s last write)', also_stderr=False)
     while True:

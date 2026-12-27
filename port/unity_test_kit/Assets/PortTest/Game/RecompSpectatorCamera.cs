@@ -84,12 +84,18 @@ namespace PortTest
         double windowStart;
         int windowFrames;
 
+        public static int ProbeRenderEvery;
+
         void LateUpdate()
         {
             if (!Active || Camera == null) return;
             float cap = RecompRuntime.SpectatorCap(RecompSettings.Current);
             float source = RecompRuntime.FrameSourceRate();
             bool limited = cap > 0f && (source <= 0f || cap < source - 0.5f);
+            // probe: render only on frames whose number is a multiple of ProbeRenderEvery (a frame cap that skips frames,
+            // the same frames every run; the lens camera redraws the window in between, as with a real cap)
+            bool probeSkip = ProbeRenderEvery > 1;
+            if (probeSkip) limited = true;
             if (limited != Limited || (limited && !Mathf.Approximately(cap, Cap)))
             {
                 Debug.Log($"[Recomp] spectator camera: frame cap {(cap > 0f ? cap.ToString("0.##") : "unlimited")}, frames arrive at {(source > 0f ? source.ToString("0.##") + " Hz" : "an unknown rate")}: " +
@@ -105,7 +111,8 @@ namespace PortTest
             windowFrames++;
             if (windowStart <= 0) { windowStart = clock; windowFrames = 0; }
             else if (clock - windowStart >= 0.25) { measuredHz = (float)(windowFrames / (clock - windowStart)); windowStart = clock; windowFrames = 0; }
-            if (limited && measuredHz > 0f)
+            if (probeSkip) render = Time.frameCount % ProbeRenderEvery == 0;
+            else if (limited && measuredHz > 0f)
             {
                 // choose by counting frames: cap / rate of them, evenly spread. Real time per frame is not used: the main
                 // thread's clock is uneven from frame to frame under a synchronized present (measured: a 120 cap at

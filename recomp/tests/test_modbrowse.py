@@ -595,7 +595,7 @@ class GuiTest(ModBrowseTest):
         self.assertEqual({i['id']: i['why'] for i in r['browse']['items']}[LIB], T('browse_needs_retubed', version='0.2.21'))
 
     def test_while_the_game_runs(self):
-        with mock.patch.object(TMM.H, 'game_running', lambda: [(1, 'RETUBED.exe')]):
+        with mock.patch.object(TMM.H, 'game_running', lambda *_: [(1, 'RETUBED.exe')]):
             r = self.run_cmd('mods', 'browse')
             self.assertEqual((r['browse']['running'], r['browse']['line']), (True, T('browse_running')))
             r = self.run_cmd('mods', 'browse', 'install', MOD)

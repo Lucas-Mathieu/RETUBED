@@ -46,6 +46,12 @@ version.
 To copy the game files again later, open **Options** in the window and choose **Restart setup**.
 **Details** shows what RETUBED is doing. To bypass the launcher and start the game immediately (a shortcut,
 or from inside the headset): `RETUBED.exe --play`.
+When a newer RETUBED is known (with automatic update checks on), it first shows the update page once for that
+version, with **Play** to skip it. After an update it shows the rebuild page instead of starting the old build.
+
+**Add to Steam** (offered once after the build, and in **Options**) adds RETUBED to your Steam library as a
+non-Steam game that starts with `--play`, so it also shows in SteamVR's library and starts the game without this
+window. Steam has to restart for the change, and RETUBED offers to do that for you.
 
 ## 4. Your saves
 

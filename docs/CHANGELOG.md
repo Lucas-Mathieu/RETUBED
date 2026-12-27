@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3, 2026-12-26
+
+For game build v200609 ("Update 3 - Meatmas").
+
+- Added Add to Steam. RETUBED shows in your Steam library and starts the game without the launcher.
+- Starting from Steam shows the update page once when a new version is out.
+- The wrist menu's RETUBED tab shows when an update is available.
+- Fixed frame time growing the longer you play. Found by floralysak.
+- Fixed Motion Blur smearing your hands and held items while you walk.
+- Possibly fixed a crash at VR start on NVIDIA cards.
+
 ## 0.3.2, 2026-12-25
 
 For game build v200609 ("Update 3 - Meatmas").

@@ -184,6 +184,15 @@ namespace PortTest
             string key = WindowKey(s);
             if (!force && key == lastWindowKey) return;
             lastWindowKey = key;
+            // At boot (force) a window that already is as saved is left alone. Screen.SetResolution re-creates the
+            // window's swapchain even when nothing changes, and the boot apply lands right as the XR display starts:
+            // a player's game died in the graphics driver there, in a swapchain call (issue 13, 2026-12-26)
+            if (force && WindowIsAsSaved(s, out string same))
+            {
+                LastWindowApply = same;
+                Debug.Log("[Recomp] window: " + same + ", as the window already is (not set again)");
+                return;
+            }
             lastWindowFrame = Time.frameCount;
             try
             {
@@ -217,6 +226,28 @@ namespace PortTest
             catch (Exception ex)
             {
                 Debug.LogWarning("[Recomp] window: could not apply: " + ex.Message);
+            }
+        }
+
+        // whether the window is already what the saved settings ask for. Full Screen (exclusive) is always set again:
+        // its refresh rate is not read back reliably
+        static bool WindowIsAsSaved(RecompSettings s, out string what)
+        {
+            what = null;
+            switch ((RecompSettings.WindowMode)s.windowMode)
+            {
+                case RecompSettings.WindowMode.FullScreen:
+                    return false;
+                case RecompSettings.WindowMode.BorderlessWindowed:
+                    what = $"Borderless Windowed {NativeSize.x}x{NativeSize.y}";
+                    return Screen.fullScreenMode == FullScreenMode.FullScreenWindow && Screen.width == NativeSize.x && Screen.height == NativeSize.y;
+                default:
+                {
+                    int w = Mathf.Min(s.windowedWidth, NativeSize.x > 0 ? NativeSize.x : s.windowedWidth);
+                    int h = Mathf.Min(s.windowedHeight, NativeSize.y > 0 ? NativeSize.y : s.windowedHeight);
+                    what = $"Windowed {w}x{h}";
+                    return Screen.fullScreenMode == FullScreenMode.Windowed && Screen.width == w && Screen.height == h;
+                }
             }
         }
 
@@ -305,6 +336,17 @@ namespace PortTest
             foreach (var d in displays)
                 if (d != null && d.running) return d;
             return null;
+        }
+
+        // an XR display exists: running, or made by the XR loader and about to start (the loader makes it before the
+        // first scene, it runs a moment later). None in a desktop start: the loader found no runtime and made none
+        public static bool XrDisplayExists()
+        {
+            displays.Clear();
+            SubsystemManager.GetSubsystems(displays);
+            foreach (var d in displays)
+                if (d != null) return true;
+            return false;
         }
 
         // the eye shown while no Mirror Eye is chosen (mirrorEye -1): Right (user, 2026-12-15), also before the provider is
@@ -424,6 +466,7 @@ namespace PortTest
         // runs stay unsynchronized and uncapped (measurements, and the probes' pictures stay as they were) - unless a
         // probe sets TestFrameLimits.
         static int baseVSync = int.MinValue, lastVSync = int.MinValue;
+        static string lastVSyncState;
         static bool frameLimitsOff;
         public static bool TestFrameLimits;
         public static bool FrameLimitsApplied => !frameLimitsOff || TestFrameLimits;
@@ -441,12 +484,19 @@ namespace PortTest
         {
             if (baseVSync == int.MinValue) baseVSync = QualitySettings.vSyncCount;
             bool xr = ActiveDisplay() != null;
-            int want = xr || !FrameLimitsApplied ? baseVSync : s.vsync ? 1 : 0;
+            // An XR display that exists but does not run yet counts as XR too. Before, VSync On set vSyncCount 1 at boot
+            // and back to the build's value once the display ran: a change of vSyncCount re-creates the window's
+            // swapchain, here in the XR session's first frames, where a player's game died in the graphics driver in a
+            // swapchain call (issue 13, 2026-12-26). The value now stays the build's from boot on with a headset
+            bool starting = !xr && XrDisplayExists();
+            int want = xr || starting || !FrameLimitsApplied ? baseVSync : s.vsync ? 1 : 0;
             if (QualitySettings.vSyncCount != want) QualitySettings.vSyncCount = want;
-            if (want != lastVSync)
+            string state = xr ? "XR display running (the headset paces the frames)" : starting ? "XR display starting (left as built)" : "no XR display";
+            if (want != lastVSync || state != lastVSyncState)
             {
                 lastVSync = want;
-                Debug.Log($"[Recomp] vsync: setting {(s.vsync ? "On" : "Off")}, {(xr ? "XR display running (the headset paces the frames)" : "no XR display")}: vSyncCount {want} (build {baseVSync}), monitor {MonitorHz:0.##} Hz");
+                lastVSyncState = state;
+                Debug.Log($"[Recomp] vsync: setting {(s.vsync ? "On" : "Off")}, {state}: vSyncCount {want} (build {baseVSync}), monitor {MonitorHz:0.##} Hz");
             }
         }
 

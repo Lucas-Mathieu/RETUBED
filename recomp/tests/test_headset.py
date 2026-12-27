@@ -204,7 +204,7 @@ class HeadsetTest(unittest.TestCase):
         self.running = None
         self.venture_running = False
         self.answers = []
-        patches = [mock.patch.object(H, 'SUPPORTED', sup), mock.patch.object(H, 'game_running', lambda: self.running),
+        patches = [mock.patch.object(H, 'SUPPORTED', sup), mock.patch.object(H, 'game_running', lambda *_: self.running),
                    mock.patch.object(H, 'venture_running', lambda: self.venture_running),
                    mock.patch.dict(os.environ, {'RETUBED_VENTURE_ROOT': os.path.join(self.tmp, 'no_venture')}),
                    mock.patch.object(H, 'IS_TTY', False), mock.patch.object(H, 'INPUT', self._input),
@@ -1020,6 +1020,41 @@ class GameRunningTests(unittest.TestCase):
                 with mock.patch.object(H, '_process_paths', lambda names: [os.path.join(release, 'RETUBED.exe'),
                                                                            os.path.join(game, 'RETUBED.exe')]):
                     self.assertEqual(H.game_running(), 'RETUBED.exe')
+
+    def test_same_path(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, 'Game', 'RETUBED.exe')
+            self.assertTrue(H.same_path(p, p.upper()))
+            self.assertTrue(H.same_path(p, os.path.join(t, 'Game', '.', 'x', '..', 'RETUBED.exe').replace('\\', '/')))
+            self.assertFalse(H.same_path(p, os.path.join(t, 'Game2', 'RETUBED.exe')))
+
+    def test_only_this_install_counts(self):
+        with tempfile.TemporaryDirectory() as t:
+            mine, other = os.path.join(t, 'A', 'recompdata', 'game'), os.path.join(t, 'B', 'recompdata', 'game')
+            for g in (mine, other):
+                os.makedirs(os.path.join(g, 'RETUBED_Data'))
+            others = [os.path.join(t, 'A', 'RETUBED.exe'), os.path.join(other, 'RETUBED.exe')]
+            self.assertEqual(H.running_game(others), 'RETUBED.exe', 'without a folder: any game on the PC (the saves)')
+            self.assertIsNone(H.running_game(others, mine), "another install's game: this one's mods are free")
+            self.assertEqual(H.running_game(others + [os.path.join(mine.upper(), 'RETUBED.exe')], mine), 'RETUBED.exe')
+            with mock.patch.object(H.os, 'name', 'nt'), mock.patch.object(H, '_process_paths', lambda names: others):
+                self.assertIsNone(H.game_running(mine))
+                self.assertEqual(H.game_running(), 'RETUBED.exe')
+
+    def test_paths_unreadable_any_counts(self):
+        class R:
+            stdout = '"RETUBED.exe","4242","Console","1","100 K"\n'
+        with mock.patch.object(H.os, 'name', 'nt'), mock.patch.object(H, '_process_paths', lambda names: None), \
+                mock.patch.object(H.subprocess, 'run', lambda *a, **k: R()):
+            self.assertEqual(H.game_running(os.path.join('C:\\', 'nowhere', 'game')), 'RETUBED.exe')
+
+    def test_gui_asks_for_this_install(self):
+        sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'release')))
+        import gui as G
+        seen = []
+        with mock.patch.object(G.H, 'game_running', lambda *a: seen.append(a) or None):
+            self.assertFalse(G.this_game_running(os.path.join('D:\\', 'data')))
+        self.assertEqual(seen, [(os.path.join('D:\\', 'data', 'game'),)])
 
 
 if __name__ == '__main__':

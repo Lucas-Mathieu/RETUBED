@@ -242,7 +242,7 @@ def changes(pairs):
 class SettingsTest(TMM.ModmanTest):
     def setUp(self):
         super().setUp()
-        p = mock.patch.object(H, 'game_running', lambda: None)
+        p = mock.patch.object(H, 'game_running', lambda *_: None)
         p.start()
         self.addCleanup(p.stop)
         self.on()
@@ -292,7 +292,7 @@ class SettingsTest(TMM.ModmanTest):
         self.assertEqual(r['lines'], [T('settings_bad_request')])
         r = self.settings(changes([(1, 2)]), ok=False)
         self.assertEqual(r['lines'], [T('settings_bad_request')])
-        with mock.patch.object(H, 'game_running', lambda: 'RETUBED.exe'):
+        with mock.patch.object(H, 'game_running', lambda *_: 'RETUBED.exe'):
             s = self.settings()['settings']
             self.assertEqual((s['note'], s['can_save']), (T('settings_running'), False))
             r = self.settings(changes([(by['Targets']['ref'], '6')]), ok=False)

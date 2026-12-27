@@ -380,7 +380,7 @@ class ModUpdateTest(TMM.ModmanTest):
     def test_nothing_is_changed_while_the_game_runs(self):
         self.publish('v4.3.1')
         self.check()
-        with mock.patch.object(TMM.H, 'game_running', lambda: [(1, 'RETUBED.exe')]):
+        with mock.patch.object(TMM.H, 'game_running', lambda *_: [(1, 'RETUBED.exe')]):
             r = self.update()
             self.assertEqual(r['lines'], [T('update_running')])
             self.run_cmd('mods', 'auto', 'on')

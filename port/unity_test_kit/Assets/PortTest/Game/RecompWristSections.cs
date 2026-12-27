@@ -29,6 +29,10 @@ namespace PortTest
         public const string GraphicsTitle = "Graphics", SpectatorTitle = "Spectator", EffectsTitle = "Spectator Effects",
                             EffectsShortTitle = "Camera Effects", DesktopTitle = "Desktop", Psvr2Title = "PSVR2";
         public const string CameraOffText = "Spectator Camera is off";
+        // a newer RETUBED, as the launcher found it before this start (RETUBED_UPDATE_AVAILABLE, rl_play.py): one entry
+        // last on the list, its page one line
+        public const string UpdateKey = "retubed_update", UpdateEnv = "RETUBED_UPDATE_AVAILABLE";
+        public const string UpdateTitle = "Update {0} available", UpdateText = "Open RETUBED to update";
         public static readonly string[] WindowModeLabels = { "Full Screen", "Borderless", "Window" };
         public static readonly string[] MirrorEyeLabels = { "Left Eye", "Right Eye" };
         public static readonly string[] AnisotropicLabels = { "Quest", "Forced On" };
@@ -105,6 +109,23 @@ namespace PortTest
             AddEffects(m);
             AddDesktop(m);
             AddPsvr2(m);
+            AddUpdate(m);
+        }
+
+        /// <summary>the version of the newer RETUBED the launcher knows of, or null</summary>
+        public static string UpdateVersion()
+        {
+            string v = Environment.GetEnvironmentVariable(UpdateEnv);
+            v = v?.Trim();
+            return string.IsNullOrEmpty(v) || v.Length > 32 ? null : v;
+        }
+
+        static void AddUpdate(WristMenu.Menu m)
+        {
+            string v = UpdateVersion();
+            if (v == null) return;
+            m.PortAddPage(UpdateKey, string.Format(UpdateTitle, v));
+            m.PortAddLabel(UpdateKey, UpdateText);
         }
 
         static void AddGraphics(WristMenu.Menu m)

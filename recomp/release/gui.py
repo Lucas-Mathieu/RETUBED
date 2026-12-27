@@ -32,6 +32,16 @@ With --saves, quest, venture and pick also bring over the saves the Venture emul
                           the window puts it in place
   check                   look on the release page now
   set --updates on|off    the update setting
+  set --play-past V       RETUBED.exe --play, the update page: Play pressed for version V (not asked again for it)
+  playcheck               what RETUBED.exe --play does (reads only what is on disk, never waits): "open" is "stale"
+                          (built by another release: the rebuild page), "offer" (a newer release, not passed over for
+                          this version yet: the update page) or null (start the game); also starts the background look
+                          for a newer release when that is wanted and due, for the next start
+  steam add [--restart]   RETUBED as a non-Steam game in Steam (steam_shortcut.py): RETUBED.exe --play, in the VR
+                          library too. While Steam runs it is refused with "running": true, unless --restart (Steam is
+                          asked to close, the shortcut written, and Steam started again). Either way the offer after a
+                          build is not made again
+  steam skip              "Not now" on that offer: it is not made again
   mods on|off [--source S]
                           the Mods switch (mods.py): on downloads BepInEx once and unpacks it into <data>\\mods; off
                           leaves it there unused (and takes the Quest mods' modules out of the game). --source (tests):
@@ -92,10 +102,12 @@ import modman as MM  # noqa: E402
 import modupdate as MU  # noqa: E402
 import rl_build as RB  # noqa: E402
 import rl_play as RP  # noqa: E402
+import steam_shortcut as SS  # noqa: E402
 import update as U  # noqa: E402
 import vr_logs as VL  # noqa: E402
 
 OUT = None      # tests: a list that collects the objects instead of stdout
+STEAM = None    # tests: a steam_shortcut.Steam on their own folder (while OUT is set and this is not, no Steam at all)
 
 # ------------------------------------------------------------------------------------------------- what the player reads
 # gui.py's own sentences that reach the window (its messages and notes), in one table so they can be reworded without
@@ -139,6 +151,13 @@ TEXT = {
     'build_code': ('"The build stopped" message, when the build said nothing; {code}: its exit code', 'The build stopped with code {code}.'),
     'newest': ('"No newer version" message; {version}: this one', 'Version {version} is the newest.'),
     'stopped': ('a message after Stop', 'Stopped.'),
+    'steam_closing': ('"Adding RETUBED to Steam" progress page, while Steam closes', 'Waiting for Steam to close'),
+    'steam_starting': ('the same, as Steam is started again', 'Starting Steam'),
+    'steam_not_found': ('"That did not work" message after Add to Steam', 'Steam was not found on this PC.'),
+    'steam_no_user': ('the same: Steam has no user folder', 'No Steam account was found on this PC. Sign in to Steam once, then try again.'),
+    'steam_not_closed': ('the same: Steam was asked to close and did not', 'Steam did not close. Close it, then try again.'),
+    'steam_damaged': ('the same: shortcuts.vdf could not be read; {path}: it', 'Steam\'s list of non-Steam games could not be read, so nothing was changed. {path}'),
+    'steam_not_written': ('the same; {error}: Windows\' reason', 'RETUBED could not be added to Steam. {error}'),
     'unexpected': ('"Something went wrong" message; {error}: what Python said', 'Something unexpected went wrong. {error}'),
     'unexpected_report': ('the same; {path}: the file with the details', 'Report it on the project page with {path}.'),
 }
@@ -296,7 +315,58 @@ def status(data, start=False):
         'busy': RB.setup_busy(data, wait=1.0),
         'logs': os.path.join(data, 'logs'),
         'mods': MM.view(data),
+        'steam': steam_view(data),
     }
+
+
+def this_game_running(data):
+    """the game of this install runs (<data>\\game\\RETUBED.exe): its mods' files are in use. Another install's game
+    does not count (headset.game_running)"""
+    return bool(H.game_running(os.path.join(data, 'game')))
+
+
+def steam_here():
+    """Steam on this PC; in tests (OUT set) only the one they give, never the real one"""
+    if STEAM is not None:
+        return STEAM
+    return SS.Steam(None) if OUT is not None else SS.Steam.here()
+
+
+def steam_view(data, steam=None):
+    """{"found", "added", "running", "asked"}: Steam on this PC, RETUBED in it, Steam running, and the offer after a
+    build answered (Add to Steam or Not now)"""
+    try:
+        v = (steam or steam_here()).state(FR.TOP)
+    except Exception:  # noqa: BLE001  (the window works without it)
+        v = {'found': False, 'added': False, 'running': False}
+    v['asked'] = U.settings(data).get('steam_asked') is True
+    return v
+
+
+def cmd_steam(a):
+    steam = steam_here()
+    U.save_settings(a.data, steam_asked=True)
+    if a.state == 'skip':
+        return result(True, steam=steam_view(a.data, steam))
+    if not steam.found():
+        return result(False, lines=[T('steam_not_found')], steam=steam_view(a.data, steam))
+    why = None
+    try:
+        steam.add(FR.TOP, a.restart, say=lambda what: progress(T('steam_' + what)))
+    except SS.SteamRunning:
+        return result(False, running=True, steam=steam_view(a.data, steam))
+    except SS.NotClosed:
+        why = T('steam_not_closed')
+    except SS.Damaged as e:
+        why = T('steam_damaged', path=str(e))
+    except FileNotFoundError:
+        why = T('steam_no_user')
+    except OSError as e:
+        why = T('steam_not_written', error=e.strerror or e.__class__.__name__)
+    if why:
+        line(why)
+        return result(False, lines=[why], steam=steam_view(a.data, steam))
+    return result(True, steam=steam_view(a.data, steam))
 
 
 def cmd_status(a):
@@ -332,7 +402,32 @@ def apply_setting(a):
         U.save_settings(a.data, check=a.updates == 'on')
 
 
+def play_decision(data, app=None):
+    """(what RETUBED.exe --play opens, the offered version): ('stale', None) when the game was built by another
+    release, ('offer', V) when a newer release V is known (looks switched on) and Play was not pressed for V on its
+    page yet, else (None, None): the game starts. Damaged or missing files count as nothing waiting"""
+    try:
+        built, stale = build_state(data)
+        if built and stale:
+            return 'stale', None
+        offer = U.pending(data, app or FR.APP)
+        v = str((offer or {}).get('version') or '').strip()
+        if v and str(U.settings(data).get('play_past') or '') != v:
+            return 'offer', v
+    except Exception:  # noqa: BLE001  (never the reason the game does not start)
+        pass
+    return None, None
+
+
+def cmd_playcheck(a):
+    what, v = play_decision(a.data)
+    U.start_check(a.data)
+    return result(True, open=what, version=v)
+
+
 def cmd_set(a):
+    if getattr(a, 'play_past', None):
+        U.save_settings(a.data, play_past=a.play_past)
     apply_setting(a)
     return result(True, on=U.wanted(U.settings(a.data)))
 
@@ -1245,7 +1340,7 @@ def cmd_mods(a):
         # base64 of [[ref, value], ...] JSON, or @FILE holding it (the file is deleted once read)
         if len(args) not in (1, 2):
             return result(False, lines=['mods settings takes: ID [CHANGES].'])
-        running = bool(H.game_running())
+        running = this_game_running(data)
         try:
             if len(args) == 1:
                 return result(True, settings=MM.settings(data, args[0], running))
@@ -1287,7 +1382,7 @@ def cmd_mod_updates(a, data, args):
       autoupdate        what the window runs when it opens with that on: every offer installed, none while the game runs;
                         "updated": the names with their versions, for the main page
       check [--force]   look now, quietly (the window never runs this: a look runs by itself in the background)"""
-    running = bool(H.game_running())
+    running = this_game_running(data)
     if a.state == 'auto':
         if len(args) != 1 or args[0] not in ('on', 'off'):
             return result(False, lines=['mods auto takes on|off.'])
@@ -1359,7 +1454,7 @@ def cmd_mod_browse(data, args):
                           presses Refresh): "browse" {state, line, running, items}
       browse install ID   that mod, with what it needs first, installed as mods install installs a file; refused while
                           the game runs. "installed": the row ids, "browse": the list again (from the copy read last)"""
-    running = bool(H.game_running())
+    running = this_game_running(data)
     here = str(release_here().get('version') or '').strip() or None
     build = H.SUPPORTED.get('build') or None
     if not args:
@@ -1419,7 +1514,11 @@ def parser():
     p.add_argument('--zip')
     p.add_argument('--feed', help='tests: the address of the list of releases')
     add('check', cmd_check).add_argument('--feed')
-    add('set', cmd_set)
+    add('set', cmd_set).add_argument('--play-past', help='--play: Play was pressed on the update page of this version')
+    add('playcheck', cmd_playcheck)
+    p = add('steam', cmd_steam)
+    p.add_argument('state', choices=('add', 'skip'))
+    p.add_argument('--restart', action='store_true', help='add: close Steam first and start it again after')
     p = add('mods', cmd_mods)
     p.add_argument('state', choices=('on', 'off', 'list', 'install', 'uninstall', 'enable', 'disable', 'move', 'option', 'kind',
                                      'prepare', 'console', 'settings', 'update', 'undo', 'notes', 'auto', 'autoupdate',

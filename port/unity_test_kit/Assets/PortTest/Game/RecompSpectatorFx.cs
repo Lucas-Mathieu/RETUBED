@@ -651,6 +651,7 @@ namespace PortTest
         public static float ObjectPassRenderersAvg { get; private set; }  // over the last second
         public static int ObjectPassRenderersMax { get; private set; }
         public static string ObjectMaterialSource { get; private set; } = "";
+        public static int ObjectSamplesSkipped { get; private set; }     // frames the spectator did not render (no sample)
         float objSecondStart = -1f, objSum;
         int objFrames, objMax;
 
@@ -676,6 +677,15 @@ namespace PortTest
             // physics interpolation and onBeforeRender poses, before any camera renders), against the matrices of the
             // previous frame's sample: a rigidbody moved in FixedUpdate (interpolated) or a gun moved by the hand counts
             // on every rendered frame it moved
+            // Only on frames the SPECTATOR renders (user report 2026-12-26: "motion blur looks weird on hands and
+            // objects when you're walking"). With a frame cap below the headset rate (the default 60, or VSync with a
+            // headset) RecompSpectatorCamera.LateUpdate disables the camera on some frames, while the headset cameras
+            // still start a render context every frame. URP's previous view-projection is that of the spectator's last
+            // rendered frame, so each object's previous matrix must be from that same frame. Sampled every frame, a hand
+            // or held item that moves with the player got one frame of walking motion against two or more frames of
+            // camera motion: a smear of one frame of travel on everything attached to the player, flickering with the
+            // frames skipped. World movers were short by the same amount.
+            if (spec != null && spec.Camera != null && !spec.Camera.enabled) { ObjectSamplesSkipped++; return; }
             try { ProbeBeforeSample?.Invoke(); } catch (Exception) { }
             objectCounter.SweepCamera = spec != null ? spec.Camera : null;
             objectCounter.SweepScale = worldMovers && objectPass.SweepAvailable ? ObjectBlurIntensity * RecompSettings.Current.motionBlurStrength : 0f;

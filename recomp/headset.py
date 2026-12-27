@@ -486,18 +486,40 @@ def _process_paths(names):
         return None
 
 
-def game_running():
+def same_path(a, b):
+    """two paths name the same file: real paths, normalized, case-insensitive"""
+    def norm(p):
+        try:
+            p = os.path.realpath(p)
+        except (OSError, ValueError):
+            pass
+        return os.path.normcase(os.path.normpath(p)).lower()
+    return norm(a) == norm(b)
+
+
+def running_game(paths, game=None):
+    """of these program paths, the name of the RETUBED game (a program with <stem>_Data beside it), or None. With
+    game (a game folder, <data>\\game), only that folder's own RETUBED.exe counts: another install's game does not."""
+    for p in paths:
+        stem = os.path.splitext(os.path.basename(p))[0]
+        if game is not None and not same_path(p, os.path.join(game, os.path.basename(p))):
+            continue
+        if os.path.isdir(os.path.join(os.path.dirname(p), stem + '_Data')):
+            return os.path.basename(p)
+    return None
+
+
+def game_running(game=None):
     """the name of a running RETUBED game, or None. The game is the Unity player (RETUBED.exe with RETUBED_Data
-    beside it); the release's own RETUBED.exe (setup step, start wrapper) does not count by itself."""
+    beside it); the release's own RETUBED.exe (setup step, start wrapper) does not count by itself. With game (the
+    game folder of one install), only that install's game counts: what protects that install's files (its mods). The
+    saves are the PC's (one LocalLow folder for every install), so what protects them asks without it. When the
+    programs' paths cannot be read, any RETUBED.exe counts, either way (refusing is the safe side)."""
     if os.name != 'nt':
         return None
     paths = _process_paths(GAME_PROCESSES)
     if paths is not None:
-        for p in paths:
-            stem = os.path.splitext(os.path.basename(p))[0]
-            if os.path.isdir(os.path.join(os.path.dirname(p), stem + '_Data')):
-                return os.path.basename(p)
-        return None
+        return running_game(paths, game)
     for name in GAME_PROCESSES:
         try:
             r = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {name}', '/FO', 'CSV', '/NH'],
