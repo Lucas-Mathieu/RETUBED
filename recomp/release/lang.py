@@ -17,6 +17,7 @@ English. The window has the same rules in recomp/release/launcher/Lang.cs (which
 """
 import json
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANG_DIR = os.path.join(HERE, 'launcher', 'lang')
@@ -109,11 +110,19 @@ def _cat():
     return _active
 
 
+def placeholders(text):
+    """the {placeholders} of a text, sorted: a text of another language has to name the same ones"""
+    return sorted(re.findall(r'\{[A-Za-z0-9_]*\}', text))
+
+
 def T(key, english):
-    """the text of key in the language in use, or english when that language has none"""
+    """the text of key in the language in use, or english when that language has none, or has one whose
+    {placeholders} are not the English text's (filling it in would fail, or leave a value out)"""
     v = _cat().get('strings')
     v = v.get(key) if isinstance(v, dict) else None
-    return v if isinstance(v, str) and v else english
+    if not (isinstance(v, str) and v):
+        return english
+    return v if v == english or placeholders(v) == placeholders(english) else english
 
 
 def tr(text):

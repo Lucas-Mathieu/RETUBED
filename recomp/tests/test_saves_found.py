@@ -632,7 +632,7 @@ class HoldTimingTests(unittest.TestCase):
                 'System.Web.Extensions.dll')
         r = subprocess.run([dotnet, csc[0], '-nologo', '-noconfig', '-nostdlib+', '-target:exe', '-langversion:7.3',
                             '-out:' + exe] + ['-r:' + os.path.join(fw, n) for n in refs]
-                           + [src, os.path.join(ROOT, 'recomp', 'release', 'launcher', 'SavesView.cs')],
+                           + [src] + [os.path.join(ROOT, 'recomp', 'release', 'launcher', n) for n in ('SavesView.cs', 'Lang.cs')],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         out = dict(line.split(' ', 1) for line in subprocess.run([exe], capture_output=True, text=True,

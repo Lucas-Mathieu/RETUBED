@@ -801,8 +801,11 @@ class Build:
                 self.p.progress(self.p.frac, "Downloading Meta's haptics library (1 MB)")
                 try:
                     import urllib.request
+                    if HERE not in sys.path:
+                        sys.path.insert(0, HERE)
+                    import certs
                     req = urllib.request.Request(BV.HAPTICS_URL, headers={'User-Agent': 'RETUBED-setup'})
-                    with urllib.request.urlopen(req, timeout=120) as r, open(f + '.part', 'wb') as out:
+                    with certs.open(req, 120) as r, open(f + '.part', 'wb') as out:
                         shutil.copyfileobj(r, out, 1 << 20)
                     os.replace(f + '.part', f)
                 except OSError as e:

@@ -19,6 +19,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 internal sealed class LangChoice
@@ -36,6 +37,7 @@ internal static class Lang
     public static readonly List<LangChoice> Available = new List<LangChoice>();   // English first, then the files
     static Dictionary<string, string> strings = new Dictionary<string, string>();  // "LauncherText.Title" -> the text
     static Dictionary<string, string> lines = new Dictionary<string, string>();    // an English line -> the line
+    static readonly Dictionary<string, bool> fits = new Dictionary<string, bool>();    // a key -> its text has the English placeholders
 
     // app: <app> (see Retubed.cs); data: <data>
     public static void Init(string app, string data)
@@ -44,6 +46,7 @@ internal static class Lang
         Available.Add(new LangChoice(English, "English"));
         strings = new Dictionary<string, string>();
         lines = new Dictionary<string, string>();
+        fits.Clear();
         string folder = Path.Combine(app, "converter", "recomp", "release", "launcher", "lang");
         var cats = new Dictionary<string, IDictionary>();
         try
@@ -80,10 +83,23 @@ internal static class Lang
     }
 
     // the text for key in the language in use, or english (the English in the code) when that language has none
+    // A text whose {placeholders} are not the English text's is not used: string.Format would fail on it.
     public static string T(string key, string english)
     {
         string v;
-        return strings.TryGetValue(key, out v) ? v : english;
+        if (!strings.TryGetValue(key, out v)) return english;
+        bool ok;
+        if (!fits.TryGetValue(key, out ok)) fits[key] = ok = Placeholders(v) == Placeholders(english);
+        return ok ? v : english;
+    }
+
+    // the {placeholders} of a text, sorted, as one string
+    static string Placeholders(string text)
+    {
+        var found = new List<string>();
+        foreach (Match m in Regex.Matches(text ?? "", @"\{[A-Za-z0-9_]*\}")) found.Add(m.Value);
+        found.Sort(StringComparer.Ordinal);
+        return string.Join(" ", found.ToArray());
     }
 
     // a whole English line printed by rl_build.py, update.py or the like: the language's line, or the line itself
@@ -140,7 +156,9 @@ internal static class Lang
         return d;
     }
 
-    // the code of a language name: the same code, else the first file of that language ("zh" -> "zh-CN"), else English
+    // the code of a language name: the same code, else the first file of that language ("fr-CA" -> "fr-FR"), else
+    // English. Chinese is two written languages: a Traditional Chinese Windows gets no Simplified Chinese file, and
+    // the other way round.
     static string Pick(Dictionary<string, IDictionary> cats, string name)
     {
         if (string.IsNullOrEmpty(name)) return English;
@@ -150,8 +168,16 @@ internal static class Lang
         var codes = new List<string>(cats.Keys);
         codes.Sort(StringComparer.OrdinalIgnoreCase);
         foreach (string code in codes)
-            if (code.StartsWith(two + "-", StringComparison.OrdinalIgnoreCase)) return code;
+            if (code.StartsWith(two + "-", StringComparison.OrdinalIgnoreCase) && Traditional(code) == Traditional(name)) return code;
         return English;
+    }
+
+    // a Chinese code written with Traditional characters: Taiwan, Hong Kong, Macao, or "Hant" named
+    static bool Traditional(string code)
+    {
+        string c = (code ?? "").Replace('_', '-').ToLowerInvariant();
+        if (!(c == "zh" || c.StartsWith("zh-"))) return false;
+        return c.Contains("-hant") || c.EndsWith("-tw") || c.EndsWith("-hk") || c.EndsWith("-mo");
     }
 
     // the Windows display language: "zh-CN" on a Chinese Windows, "en-US" on an English one

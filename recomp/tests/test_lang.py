@@ -105,6 +105,20 @@ class LangTest(unittest.TestCase):
         self.assertEqual(L.tr('Checking your APK'), '正在检查你的 APK')
         self.assertEqual(L.tr('not a line the catalog has'), 'not a line the catalog has')
 
+    def test_a_text_with_other_placeholders_is_not_used(self):
+        # a language file that lost or renamed a {placeholder}: the English text is shown, nothing fails
+        english = G.TEXT['build_code'][1]
+        with mock.patch.object(L, '_active', {'strings': {'gui.build_code': '构建已停止。', 'gui.busy': '忙',
+                                                           'modman.installed': '已安装 {nmae}。'}}):
+            self.assertEqual(G.T('build_code', code=3), english.format(code=3))
+            self.assertEqual(MM.T('installed', name='A v1'), 'Installed A v1.')
+            self.assertEqual(G.T('busy'), '忙')
+        self.assertEqual(L.placeholders('{b} and {a}, {0}'), ['{0}', '{a}', '{b}'])
+        with open(os.path.join(LAUNCHER, 'Lang.cs'), encoding='utf-8') as f:
+            cs = f.read()
+        self.assertIn('Placeholders(v) == Placeholders(english)', cs)
+        self.assertIn('Traditional(code) == Traditional(name)', cs, 'Traditional Chinese gets no Simplified Chinese file')
+
     def test_gui_line_progress_and_result_are_translated(self):
         L.set_language(self.data, 'zh-CN')
         L.use(self.data)

@@ -48,6 +48,7 @@ import urllib.request
 import zipfile
 
 import bepcfg
+import certs
 
 # the one BepInEx release RETUBED uses: BepInEx 5.4.23.6 for Windows x64 (Unity Mono games), with UnityDoorstop 4.
 # winhttp_sha256: the zip's winhttp.dll, so a copy beside the game program is known as RETUBED's even without the kept one
@@ -266,7 +267,7 @@ def _open(source, offset):
     """(stream, resumed): an http(s) address with a Range request when a part is there, or a local file (tests)"""
     if source.lower().startswith(('http://', 'https://')):
         req = urllib.request.Request(source, headers={'User-Agent': AGENT, **({'Range': f'bytes={offset}-'} if offset else {})})
-        r = urllib.request.urlopen(req, timeout=60)
+        r = certs.open(req, 60)
         return r, bool(offset) and r.status == 206
     path = source[len('file:///'):] if source.lower().startswith('file:///') else source
     f = open(path, 'rb')

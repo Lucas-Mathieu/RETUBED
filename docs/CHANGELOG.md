@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.4, 2026-12-27
+
+For game build v200609 ("Update 3 - Meatmas").
+
+- Added languages to the launcher, starting with Simplified Chinese.
+- Fixed the update check failing with a certificate error.
+
 ## 0.3.3, 2026-12-26
 
 For game build v200609 ("Update 3 - Meatmas").

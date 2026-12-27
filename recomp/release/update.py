@@ -55,6 +55,8 @@ import urllib.request
 import zipfile
 import zlib
 
+import certs
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.normpath(os.path.join(HERE, '..', '..', '..'))      # <app>
 REPO = 'TimBuckrue/RETUBED'
@@ -164,7 +166,7 @@ def newer(offer, have):
 # ------------------------------------------------------------------------------------------------- the release page
 def fetch(url, timeout=30):
     req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept': 'application/vnd.github+json'})
-    return urllib.request.urlopen(req, timeout=timeout)
+    return certs.open(req, timeout)
 
 
 def find_offer(feed_url):
@@ -225,7 +227,7 @@ def download(offer, folder, progress=None):
         have = 0
     req = urllib.request.Request(offer['url'], headers={'User-Agent': AGENT, **({'Range': f'bytes={have}-'} if have else {})})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with certs.open(req, 60) as r:
             if have and r.status != 206:      # the server sent the whole file again
                 have = 0
             with open(part, 'ab' if have else 'wb') as f:
@@ -342,7 +344,7 @@ class RangeFile:
         for url in dict.fromkeys((self.url, self.url0)):       # the address a redirect led to, then the first again
             req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Range': rng})
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                with certs.open(req, self.timeout) as r:
                     if getattr(r, 'status', None) != 206:
                         raise NoDelta('the server does not send parts of a file')
                     cr = r.headers.get('Content-Range') or ''       # bytes 0-99/1234

@@ -66,6 +66,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import mods as M  # noqa: E402
 import modman as MM  # noqa: E402
+import certs  # noqa: E402
 import update as U  # noqa: E402
 
 MANIFEST_FIELD = 'github'
@@ -155,7 +156,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class Net:
     """the one way out: HTTPS GETs, no redirect followed by urllib, every HTTP status returned as a Response"""
     def __init__(self):
-        self.opener = urllib.request.build_opener(_NoRedirect)
+        self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=certs.context()))
 
     def open(self, url, headers, timeout=TIMEOUT):
         if not str(url).lower().startswith('https://'):
