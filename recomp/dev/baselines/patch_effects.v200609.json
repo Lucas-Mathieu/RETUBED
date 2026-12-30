@@ -9255,6 +9255,50 @@
    "said": [
     "864: Audio: a stopped sound leaves the lookup (1 line added)"
    ]
+  },
+  "865_DamageCalculator_no_empty_log_line.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/DamageCalculator.cs": 3
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "865: DamageCalculator: the empty log line of a hit is written only on the switch"
+   ]
+  },
+  "866_SoundParams_Update_skips_what_changes_nothing.py": {
+   "rc": 0,
+   "changed": {
+    "Footlong/Footlong/SoundParams.cs": 7
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "866: SoundParams.Update returns when it would change nothing (7 lines added)"
+   ]
+  },
+  "867_CortexQuery_time_test_first.py": {
+   "rc": 0,
+   "changed": {
+    "FootlongAI/Footlong/AI/CortexQuery_4.cs": 95
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "867: CortexQuery tests a remembered thing for a recent enough observation first"
+   ]
+  },
+  "868_AddSensorObservations_once_a_sensor.py": {
+   "rc": 0,
+   "changed": {
+    "FootlongAI/Footlong/AI/UpdateSensorsSystem.cs": 330
+   },
+   "added": [],
+   "removed": [],
+   "said": [
+    "868: the sensor job reads the parent and inverts the transform once for a sensor"
+   ]
   }
  }
 }

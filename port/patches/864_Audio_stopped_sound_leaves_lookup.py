@@ -1,7 +1,7 @@
 """Audio: a sound that stopped leaves the lookup of started sounds (see port/REPAIRS.md #864).
 
 A fix of an original fault, the owner's decision (2026-12-26), not a recovery repair: the Quest game has the fault too.
-Found and reported by floralysak.
+Found and reported by floralys.
 
 The game keeps every sound it starts in a lookup keyed by the sound's event instance. The handler of the audio engine's
 "stopped" notice finds the sound there, marks it finished, lowers the count of active events, and calls the sound's

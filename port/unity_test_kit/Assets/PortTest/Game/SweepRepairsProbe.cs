@@ -634,6 +634,27 @@ namespace PortTest
             NotChecked(Log, "768", "only the exception type differs (InvalidCastException for NullReferenceException) and it needs a lesson step whose condition is not an ICondition, which no shipped lesson has");
         }
 
+        // ---------------------------------------------------------------- 867, 868
+
+        // The sensing repairs' own check (PortSenseRepairs.Check): for some seconds every question to a memory is asked
+        // both ways and every sensor step is run both ways, and what they give is compared byte for byte.
+        IEnumerator SenseRepairs867()
+        {
+            var t = Type.GetType("Footlong.AI.PortSenseRepairs, FootlongAI");
+            if (!Check("867 set-up: the switches of the sensing repairs (PortSenseRepairs)", t != null, "Footlong.AI.PortSenseRepairs in FootlongAI")) yield break;
+            long Count(string n) => (long)t.GetField(n).GetValue(null);
+            if ((bool)t.GetField("Original").GetValue(null)) { NotChecked(Log, "867, 868", "-recomp-original-performance is on: the game's own code runs"); yield break; }
+            long q0 = Count("QueriesChecked"), qd0 = Count("QueriesDiffered"), s0 = Count("SightsChecked"), sd0 = Count("SightsDiffered");
+            t.GetField("Check").SetValue(null, true);
+            yield return Wait(6f);
+            t.GetField("Check").SetValue(null, false);
+            long q = Count("QueriesChecked") - q0, qd = Count("QueriesDiffered") - qd0, st = Count("SightsChecked") - s0, sd = Count("SightsDiffered") - sd0;
+            if (q > 0) Check("867 a question to a memory gives the same answer with the time test first", qd == 0, $"{q} questions asked both ways in 6 s, {qd} differed");
+            else NotChecked(Log, "867", "nothing asked its memory a question in 6 s in this scene");
+            if (st > 0) Check("868 the sensor step made from the game's adds the game's observations", sd == 0, $"{st} sensor steps run both ways in 6 s, {sd} differed");
+            else NotChecked(Log, "868", "no sensor ran in 6 s in this scene");
+        }
+
         // ---------------------------------------------------------------- 864
 
         // A short one-shot of the game's own: AIManager's small blunt hit, or the first one-shot of 0.2 to 3 s in a bank.
@@ -703,6 +724,7 @@ namespace PortTest
             ListenShots();
             yield return Guarded("quick", Quick());
             yield return Guarded("864", SoundLookup864());
+            yield return Guarded("867", SenseRepairs867());
             yield return Guarded("600", EventFilter600());
             yield return Guarded("603", InVentOPage603());
             yield return Guarded("609", DropdownCaptions609());

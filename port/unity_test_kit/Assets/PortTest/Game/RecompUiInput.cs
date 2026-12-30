@@ -323,10 +323,36 @@ namespace PortTest
             }
         }
 
+        // The event systems that are on: Unity's own list of them (EventSystem.m_EventSystems: an event system adds
+        // itself when it is enabled and takes itself out when it is disabled), copied so that a module that turns an
+        // event system on or off below cannot change the list under the walk. Searching the scene for them, as this
+        // did before, cost 2 to 3 ms at every poll in a Facility level (measured 2026-12-29: 219 polls in the Hub and
+        // a Facility level, the list and the search held the same event systems every time). Found by floralys.
+        // The search is still the way when the list cannot be read.
+        static readonly FieldInfo eventSystemsField = typeof(EventSystem).GetField("m_EventSystems", BindingFlags.Static | BindingFlags.NonPublic);
+        static readonly List<EventSystem> eventSystems = new List<EventSystem>();
+        // the switch of the performance repairs (port/REPAIRS.md #867), read by name: the kit is not compiled against FootlongAI
+        static readonly FieldInfo originalField = Type.GetType("Footlong.AI.PortSenseRepairs, FootlongAI")?.GetField("Original");
+        static bool searchLogged;
+
+        static List<EventSystem> EventSystemsOn()
+        {
+            eventSystems.Clear();
+            if (originalField != null && (bool)originalField.GetValue(null))       // -recomp-original-performance: the search, as before
+                eventSystems.AddRange(FindObjectsByType<EventSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None));
+            else if (eventSystemsField?.GetValue(null) is List<EventSystem> kept) eventSystems.AddRange(kept);
+            else
+            {
+                if (!searchLogged) { searchLogged = true; Debug.Log("[Recomp] ui input: Unity's list of event systems cannot be read: searching the scene at every poll"); }
+                eventSystems.AddRange(FindObjectsByType<EventSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None));
+            }
+            return eventSystems;
+        }
+
         static void CollectModules()
         {
             modules.Clear();
-            foreach (var es in FindObjectsByType<EventSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (var es in EventSystemsOn())
             {
                 if (es == null) continue;
                 foreach (var m in es.GetComponents<BaseInputModule>())

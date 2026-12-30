@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5, 2026-12-30
+
+For game build v200609 ("Update 3 - Meatmas").
+
+- Fixed a hitch twice a second from RETUBED's own menu check. Found by floralys.
+- Fixed a slowdown on every bullet that hits an enemy. Found by floralys.
+- Enemies see and remember with less work in big fights. Found by floralys.
+
 ## 0.3.4, 2026-12-27
 
 For game build v200609 ("Update 3 - Meatmas").
@@ -14,7 +22,7 @@ For game build v200609 ("Update 3 - Meatmas").
 - Added Add to Steam. RETUBED shows in your Steam library and starts the game without the launcher.
 - Starting from Steam shows the update page once when a new version is out.
 - The wrist menu's RETUBED tab shows when an update is available.
-- Fixed frame time growing the longer you play. Found by floralysak.
+- Fixed frame time growing the longer you play. Found by floralys.
 - Fixed Motion Blur smearing your hands and held items while you walk.
 - Possibly fixed a crash at VR start on NVIDIA cards.
 

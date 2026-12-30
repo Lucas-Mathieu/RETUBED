@@ -108,7 +108,7 @@ def swap(a):
     try:
         built = build_kit_game.build(managed, managed, tmp, roslyn_of(a), quiet=True)
         shutil.copy2(target, target + '.prev')
-        os.replace(built, target)
+        shutil.copyfile(built, target)      # a copy: the temporary folder may be on another drive than the game
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     sa = json.load(open(os.path.join(data, 'ScriptingAssemblies.json'), encoding='utf-8'))
